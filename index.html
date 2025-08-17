@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ずんだもんとの会話 (音声認識)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
+        .chat-container::-webkit-scrollbar { width: 8px; }
+        .chat-container::-webkit-scrollbar-track { background: #e5e7eb; border-radius: 10px; }
+        .chat-container::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 10px; }
+        .chat-container::-webkit-scrollbar-thumb:hover { background: #9ca3af; }
+        .message-bubble { max-width: 80%; padding: 12px 16px; border-radius: 20px; margin-bottom: 12px; line-height: 1.4; word-wrap: break-word; }
+        .user-message { background-color: #3b82f6; color: white; align-self: flex-end; border-bottom-right-radius: 5px; }
+        .zundamon-message { background-color: #d1fae5; color: #1f2937; align-self: flex-start; border-bottom-left-radius: 5px; }
+        .error-message { background-color: #fee2e2; color: #b91c1c; align-self: flex-start; border-bottom-left-radius: 5px; }
+        @keyframes bounce { 0%, 100% { transform: scale(1.0); } 50% { transform: scale(1.1); } }
+        .loading-dot { animation: bounce 0.6s infinite ease-in-out; animation-fill-mode: both; }
+        .loading-dot:nth-child(2) { animation-delay: 0.1s; }
+        .loading-dot:nth-child(3) { animation-delay: 0.2s; }
+        .microphone-button.recording { background-color: #ef4444; } /* 録音中は赤色にする */
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen">
+    <div class="bg-white rounded-3xl shadow-xl w-full max-w-2xl h-[90vh] flex flex-col p-6">
+        <div class="text-center pb-4 border-b-2 border-gray-100 mb-4">
+            <h1 class="text-3xl font-bold text-gray-800">ずんだもんとの音声会話</h1>
+            <div class="flex justify-center mt-2 space-x-2">
+                <button id="normal-style-button" class="bg-green-500 text-white text-sm px-4 py-2 rounded-full shadow-md hover:bg-green-600 transition-colors">
+                    ノーマル
+                </button>
+                <button id="whisper-style-button" class="bg-gray-300 text-gray-800 text-sm px-4 py-2 rounded-full shadow-md hover:bg-gray-400 transition-colors">
+                    ささやき
+                </button>
+            </div>
+        </div>
+
+        <div id="chat-container" class="flex-1 overflow-y-auto chat-container p-4 flex flex-col space-y-4">
+            <div class="message-bubble zundamon-message">
+                <p>やっほー、ずんだもんなのだ！</p>
+                <p>マイクボタンを押して、話しかけてほしいのだ！</p>
+            </div>
+        </div>
+        
+        <div id="speech-recognition-status" class="text-center text-sm text-gray-500 my-2"></div>
+
+        <form id="chat-form" class="mt-auto pt-4 border-t-2 border-gray-100 flex items-center gap-4">
+            <input type="text" id="user-input" placeholder="メッセージを入力するのだ..." class="flex-1 p-3 rounded-full border-2 border-gray-300 focus:outline-none focus:border-green-500 transition duration-200">
+            <button type="button" id="microphone-button" class="microphone-button bg-blue-500 text-white p-3 rounded-full shadow-lg hover:bg-blue-600 transition duration-200">
+                <i class="fas fa-microphone"></i>
+            </button>
+            <button type="submit" id="send-button" class="bg-green-500 text-white p-3 rounded-full shadow-lg hover:bg-green-600 transition duration-200">
+                <i class="fas fa-paper-plane"></i>
+            </button>
+        </form>
+    </div>
+
+    <script>
+        const chatForm = document.getElementById('chat-form');
+        const userInput = document.getElementById('user-input');
+        const chatContainer = document.getElementById('chat-container');
+        const microphoneButton = document.getElementById('microphone-button');
+        const normalStyleButton = document.getElementById('normal-style-button');
+        const whisperStyleButton = document.getElementById('whisper-style-button');
+        const speechStatus = document.getElementById('speech-recognition-status');
+
+        // VOICEVOXのスピーカーIDなのだ
+        const speakerIds = {
+            normal: 3,
+            whisper: 20
+        };
+        let currentSpeakerId = speakerIds.normal;
+
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        let recognition = null;
+        let isRecognizing = false;
+        
+        if (SpeechRecognition) {
+            recognition = new SpeechRecognition();
+            recognition.lang = 'ja-JP';
+            recognition.interimResults = false;
+            recognition.continuous = false;
+
+            recognition.onstart = () => {
+                isRecognizing = true;
+                microphoneButton.classList.add('recording');
+                microphoneButton.innerHTML = '<i class="fas fa-stop"></i>';
+                userInput.placeholder = '話しているのだ...';
+            };
+
+            recognition.onend = () => {
+                isRecognizing = false;
+                microphoneButton.classList.remove('recording');
+                microphoneButton.innerHTML = '<i class="fas fa-microphone"></i>';
+                userInput.placeholder = 'メッセージを入力するのだ...';
+            };
+
+            recognition.onresult = (event) => {
+                const transcript = event.results[0][0].transcript;
+                userInput.value = transcript;
+                if (transcript) {
+                    chatForm.dispatchEvent(new Event('submit'));
+                }
+            };
+
+            recognition.onerror = (event) => {
+                console.error("音声認識エラー:", event.error);
+                if (event.error === 'no-speech' || event.error === 'audio-capture') {
+                    speechStatus.textContent = 'うまく聞き取れなかったのだ。もう一度試してみてほしいのだ。';
+                } else {
+                    speechStatus.textContent = '音声認識でエラーが発生したのだ。';
+                }
+                recognition.onend();
+            };
+        } else {
+            // Web Speech APIが利用できない場合
+            microphoneButton.style.display = 'none';
+            speechStatus.textContent = 'お使いのブラウザは音声入力に対応していないのだ。';
+        }
+        
+        // 会話履歴にメッセージを追加する関数
+        function addMessage(message, sender, isError = false) {
+            const messageDiv = document.createElement('div');
+            let messageClass = '';
+            if (isError) {
+                messageClass = 'error-message';
+            } else {
+                messageClass = `${sender}-message`;
+            }
+            messageDiv.className = `message-bubble ${messageClass}`;
+            messageDiv.textContent = message;
+            chatContainer.appendChild(messageDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        // ローディングインジケーターを表示する関数
+        function showLoadingIndicator() {
+            const loadingDiv = document.createElement('div');
+            loadingDiv.id = 'loading-indicator';
+            loadingDiv.className = 'message-bubble zundamon-message';
+            loadingDiv.innerHTML = `
+                <div class="flex items-center space-x-2">
+                    <span class="loading-dot w-2 h-2 bg-gray-400 rounded-full"></span>
+                    <span class="loading-dot w-2 h-2 bg-gray-400 rounded-full"></span>
+                    <span class="loading-dot w-2 h-2 bg-gray-400 rounded-full"></span>
+                </div>
+            `;
+            chatContainer.appendChild(loadingDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function hideLoadingIndicator() {
+            const loadingDiv = document.getElementById('loading-indicator');
+            if (loadingDiv) {
+                loadingDiv.remove();
+            }
+        }
+
+        chatForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const userMessage = userInput.value.trim();
+            if (!userMessage) return;
+
+            addMessage(userMessage, 'user');
+            userInput.value = '';
+            userInput.disabled = true;
+            document.getElementById('send-button').disabled = true;
+            microphoneButton.disabled = true;
+            showLoadingIndicator();
+
+            try {
+                // スピーカーIDをサーバーに送信するのだ
+                const response = await fetch('/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        message: userMessage,
+                        speaker_id: currentSpeakerId
+                    }),
+                });
+
+                hideLoadingIndicator();
+                const data = await response.json();
+                
+                if (!response.ok || data.error) {
+                    const errorMessage = data.error || `HTTPエラーなのだ！ステータス: ${response.status}`;
+                    throw new Error(errorMessage);
+                }
+
+                const zundamonText = data.text;
+                addMessage(zundamonText, 'zundamon');
+
+                if (data.audio) {
+                    const audioBlob = new Blob([Uint8Array.from(atob(data.audio), c => c.charCodeAt(0))], { type: 'audio/wav' });
+                    const audioUrl = URL.createObjectURL(audioBlob);
+                    const audio = new Audio(audioUrl);
+                    audio.play();
+                }
+
+            } catch (error) {
+                console.error("エラーが発生したのだ:", error);
+                hideLoadingIndicator();
+                addMessage(error.message, 'zundamon', true);
+            } finally {
+                userInput.disabled = false;
+                document.getElementById('send-button').disabled = false;
+                microphoneButton.disabled = false;
+                userInput.focus();
+            }
+        });
+
+        // スタイル切り替えボタンのイベントリスナーなのだ
+        normalStyleButton.addEventListener('click', () => {
+            currentSpeakerId = speakerIds.normal;
+            normalStyleButton.classList.replace('bg-gray-300', 'bg-green-500');
+            normalStyleButton.classList.replace('text-gray-800', 'text-white');
+            whisperStyleButton.classList.replace('bg-green-500', 'bg-gray-300');
+            whisperStyleButton.classList.replace('text-white', 'text-gray-800');
+        });
+
+        whisperStyleButton.addEventListener('click', () => {
+            currentSpeakerId = speakerIds.whisper;
+            whisperStyleButton.classList.replace('bg-gray-300', 'bg-green-500');
+            whisperStyleButton.classList.replace('text-gray-800', 'text-white');
+            normalStyleButton.classList.replace('bg-green-500', 'bg-gray-300');
+            normalStyleButton.classList.replace('text-white', 'text-gray-800');
+        });
+
+        microphoneButton.addEventListener('click', () => {
+            if (recognition) {
+                if (isRecognizing) {
+                    recognition.stop();
+                } else {
+                    recognition.start();
+                }
+            }
+        });
+    </script>
+</body>
+</html>
